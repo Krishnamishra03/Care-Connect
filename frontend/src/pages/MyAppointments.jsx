@@ -4,6 +4,7 @@ import { AppContext } from '../context/AppContext'
 import axios from 'axios'
 import { toast } from 'react-toastify'
 import { assets } from '../assets/assets'
+import { buildReceiptFromAppointment, openReceiptWindow } from '../utils/receipt'
 
 const MyAppointments = () => {
 
@@ -65,6 +66,9 @@ const MyAppointments = () => {
 
             if (data.success) {
                 toast.success(data.message)
+                if (data.receipt) {
+                    openReceiptWindow(data.receipt)
+                }
                 setPayment('')
                 getUserAppointments()
                 navigate('/my-appointments')
@@ -105,6 +109,9 @@ const MyAppointments = () => {
                     const { data } = await axios.post(backendUrl + "/api/user/verifyRazorpay", response, { headers: { token } });
                     if (data.success) {
                         toast.success(data.message)
+                        if (data.receipt) {
+                            openReceiptWindow(data.receipt)
+                        }
                         setPayment('')
                         navigate('/my-appointments')
                         getUserAppointments()
@@ -147,6 +154,14 @@ const MyAppointments = () => {
         }
     }
 
+    const downloadReceipt = (appointment) => {
+        const opened = openReceiptWindow(buildReceiptFromAppointment(appointment))
+
+        if (!opened) {
+            toast.error('Please allow pop-ups to download the receipt')
+        }
+    }
+
     // Function to make payment using stripe
     const appointmentStripe = async (appointmentId) => {
         try {
@@ -164,6 +179,49 @@ const MyAppointments = () => {
             console.log(error)
             toast.error(error.message)
         }
+    }
+
+    const appointmentCash = async (appointmentId) => {
+        try {
+            const { data } = await axios.post(backendUrl + '/api/user/payment-cash', { appointmentId }, { headers: { token } })
+
+            if (data.success) {
+                toast.success(data.message)
+                if (data.receipt) {
+                    openReceiptWindow(data.receipt)
+                }
+                setPayment('')
+                getUserAppointments()
+            } else {
+                toast.error(data.message)
+            }
+        } catch (error) {
+            console.log(error)
+            toast.error(error.message)
+        }
+    }
+
+    const getPaymentLabel = (appointment) => {
+        if (appointment.cancelled) return 'Cancelled'
+        if (appointment.payment && appointment.paymentDetails?.method === 'Cash') return 'Cash Received'
+        if (appointment.payment) return 'Online Paid'
+        if (appointment.paymentDetails?.method === 'Cash') return 'Cash Pending'
+        return 'Payment Pending'
+    }
+
+    const getPaymentBadgeClasses = (appointment) => {
+        if (appointment.cancelled) return 'text-red-500 bg-red-50 border-red-200'
+        if (appointment.payment && appointment.paymentDetails?.method === 'Cash') return 'text-amber-700 bg-amber-50 border-amber-200'
+        if (appointment.payment) return 'text-emerald-700 bg-emerald-50 border-emerald-200'
+        if (appointment.paymentDetails?.method === 'Cash') return 'text-orange-700 bg-orange-50 border-orange-200'
+        return 'text-gray-500 bg-gray-50 border-gray-200'
+    }
+
+    const getReceiptButtonLabel = (appointment) => {
+        if (appointment.payment && appointment.paymentDetails?.method === 'Cash') return 'Download Cash Receipt'
+        if (appointment.payment) return 'Download Online Receipt'
+        if (appointment.paymentDetails?.method === 'Cash') return 'Download Cash Receipt'
+        return 'Download Receipt'
     }
 
 
@@ -196,7 +254,9 @@ const MyAppointments = () => {
                             {!item.cancelled && !item.payment && !item.isCompleted && payment !== item._id && <button onClick={() => setPayment(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-primary hover:text-white transition-all duration-300'>Pay Online</button>}
                             {!item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentStripe(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 hover:text-white transition-all duration-300 flex items-center justify-center'><img className='max-w-20 max-h-5' src={assets.stripe_logo} alt="" /></button>}
                             {!item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentRazorpay(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 hover:text-white transition-all duration-300 flex items-center justify-center'><img className='max-w-20 max-h-5' src={assets.razorpay_logo} alt="" /></button>}
-                            {!item.cancelled && item.payment && !item.isCompleted && <button className='sm:min-w-48 py-2 border rounded text-[#696969]  bg-[#EAEFFF]'>Paid</button>}
+                            {!item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentCash(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 transition-all duration-300'>Cash on Visit</button>}
+                            {!item.isCompleted && <button className={`sm:min-w-48 py-2 border rounded font-medium ${getPaymentBadgeClasses(item)}`}>{getPaymentLabel(item)}</button>}
+                            {(item.payment || item.paymentDetails?.method === 'Cash') && <button onClick={() => downloadReceipt(item)} className='sm:min-w-48 py-2 border rounded text-[#4B5563] hover:bg-gray-100 transition-all duration-300'>{getReceiptButtonLabel(item)}</button>}
 
                             {item.isCompleted && <button className='sm:min-w-48 py-2 border border-green-500 rounded text-green-500'>Completed</button>}
 

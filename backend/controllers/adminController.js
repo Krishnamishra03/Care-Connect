@@ -6,6 +6,12 @@ import validator from "validator";
 import { v2 as cloudinary } from "cloudinary";
 import userModel from "../models/userModel.js";
 
+const createReceiptNumber = (appointmentId, paidAt) => {
+    const date = new Date(paidAt || Date.now()).toISOString().slice(0, 10).replaceAll('-', '')
+    const appointmentSuffix = String(appointmentId || '').slice(-6).toUpperCase()
+    return `CC-${date}-${appointmentSuffix || 'PAYMENT'}`
+}
+
 const releaseDoctorSlot = async (appointmentData) => {
     const { docId, slotDate, slotTime } = appointmentData
     const doctorData = await doctorModel.findById(docId)
@@ -30,9 +36,17 @@ const loginAdmin = async (req, res) => {
     try {
 
         const { email, password } = req.body
+        const { ADMIN_EMAIL, ADMIN_PASSWORD, JWT_SECRET } = process.env
 
-        if (email === process.env.ADMIN_EMAIL && password === process.env.ADMIN_PASSWORD) {
-            const token = jwt.sign(email + password, process.env.JWT_SECRET)
+        if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !JWT_SECRET) {
+            return res.json({
+                success: false,
+                message: "Admin credentials are not configured on the server"
+            })
+        }
+
+        if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
+            const token = jwt.sign(email + password, JWT_SECRET)
             res.json({ success: true, token })
         } else {
             res.json({ success: false, message: "Invalid credentials" })
@@ -167,15 +181,66 @@ const adminDashboard = async (req, res) => {
         const doctors = await doctorModel.find({})
         const users = await userModel.find({})
         const appointments = await appointmentModel.find({})
+        const cashPending = appointments.filter((item) =>
+            !item.cancelled && !item.payment && item.paymentDetails?.method === 'Cash'
+        ).length
 
         const dashData = {
             doctors: doctors.length,
             appointments: appointments.length,
             patients: users.length,
+            cashPending,
             latestAppointments: appointments.reverse()
         }
 
         res.json({ success: true, dashData })
+
+    } catch (error) {
+        console.log(error)
+        res.json({ success: false, message: error.message })
+    }
+}
+
+const markCashReceivedAdmin = async (req, res) => {
+    try {
+        const { appointmentId } = req.body
+
+        if (!appointmentId) {
+            return res.json({ success: false, message: 'Appointment ID is required' })
+        }
+
+        const appointmentData = await appointmentModel.findById(appointmentId)
+
+        if (!appointmentData) {
+            return res.json({ success: false, message: 'Appointment not found' })
+        }
+
+        if (appointmentData.cancelled) {
+            return res.json({ success: false, message: 'Cancelled appointment cannot accept cash' })
+        }
+
+        if (appointmentData.payment) {
+            return res.json({ success: false, message: 'Payment already received' })
+        }
+
+        if (appointmentData.paymentDetails?.method !== 'Cash') {
+            return res.json({ success: false, message: 'This appointment is not marked for cash payment' })
+        }
+
+        const paidAt = Date.now()
+
+        await appointmentModel.findByIdAndUpdate(appointmentId, {
+            payment: true,
+            paymentDetails: {
+                ...appointmentData.paymentDetails,
+                method: 'Cash',
+                paidAt,
+                transactionId: `cash_${appointmentId}`,
+                receiptNumber: appointmentData.paymentDetails?.receiptNumber || createReceiptNumber(appointmentId, paidAt),
+            }
+        })
+
+        return res.json({ success: true, message: 'Cash payment marked as received' })
 
     } catch (error) {
         console.log(error)
@@ -189,5 +254,6 @@ export {
     appointmentCancel,
     addDoctor,
     allDoctors,
-    adminDashboard
+    adminDashboard,
+    markCashReceivedAdmin
 }

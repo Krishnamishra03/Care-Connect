@@ -3,6 +3,12 @@ import bcrypt from "bcrypt";
 import doctorModel from "../models/doctorModel.js";
 import appointmentModel from "../models/appointmentModel.js";
 
+const createReceiptNumber = (appointmentId, paidAt) => {
+    const date = new Date(paidAt || Date.now()).toISOString().slice(0, 10).replaceAll('-', '')
+    const appointmentSuffix = String(appointmentId || '').slice(-6).toUpperCase()
+    return `CC-${date}-${appointmentSuffix || 'PAYMENT'}`
+}
+
 const releaseDoctorSlot = async (appointmentData) => {
     const { docId, slotDate, slotTime } = appointmentData
     const doctorData = await doctorModel.findById(docId)
@@ -138,6 +144,57 @@ const appointmentComplete = async (req, res) => {
 
 }
 
+const markCashReceived = async (req, res) => {
+    try {
+        const { docId, appointmentId } = req.body
+
+        if (!appointmentId) {
+            return res.json({ success: false, message: 'Appointment ID is required' })
+        }
+
+        const appointmentData = await appointmentModel.findById(appointmentId)
+
+        if (!appointmentData) {
+            return res.json({ success: false, message: 'Appointment not found' })
+        }
+
+        if (appointmentData.docId !== docId) {
+            return res.json({ success: false, message: 'Unauthorized action' })
+        }
+
+        if (appointmentData.cancelled) {
+            return res.json({ success: false, message: 'Cancelled appointment cannot accept cash' })
+        }
+
+        if (appointmentData.payment) {
+            return res.json({ success: false, message: 'Payment already received' })
+        }
+
+        if (appointmentData.paymentDetails?.method !== 'Cash') {
+            return res.json({ success: false, message: 'This appointment is not marked for cash payment' })
+        }
+
+        const paidAt = Date.now()
+
+        await appointmentModel.findByIdAndUpdate(appointmentId, {
+            payment: true,
+            paymentDetails: {
+                ...appointmentData.paymentDetails,
+                method: 'Cash',
+                paidAt,
+                transactionId: `cash_${appointmentId}`,
+                receiptNumber: appointmentData.paymentDetails?.receiptNumber || createReceiptNumber(appointmentId, paidAt),
+            }
+        })
+
+        return res.json({ success: true, message: 'Cash payment marked as received' })
+
+    } catch (error) {
+        console.log(error)
+        res.json({ success: false, message: error.message })
+    }
+}
+
 // API to get all doctors list for Frontend
 const doctorList = async (req, res) => {
     try {
@@ -187,9 +244,9 @@ const doctorProfile = async (req, res) => {
 const updateDoctorProfile = async (req, res) => {
     try {
 
-        const { docId, fees, address, available } = req.body
+        const { docId, fees, address, available, about } = req.body
 
-        await doctorModel.findByIdAndUpdate(docId, { fees, address, available })
+        await doctorModel.findByIdAndUpdate(docId, { fees, address, available, about })
 
         res.json({ success: true, message: 'Profile Updated' })
 
@@ -223,12 +280,15 @@ const doctorDashboard = async (req, res) => {
             }
         })
 
-
+        const cashPending = appointments.filter((item) =>
+            !item.cancelled && !item.payment && item.paymentDetails?.method === 'Cash'
+        ).length
 
         const dashData = {
             earnings,
             appointments: appointments.length,
             patients: patients.length,
+            cashPending,
             latestAppointments: appointments.reverse()
         }
 
@@ -260,7 +320,7 @@ const getDoctorVideoCallAccess = async (req, res) => {
             return res.json({ success: false, message: 'Cancelled appointment does not support video call' })
         }
 
-        const roomName = `prescripto-${appointmentData._id}`
+        const roomName = `careconnect-${appointmentData._id}`
 
         res.json({
             success: true,
@@ -287,6 +347,7 @@ export {
     doctorList,
     changeAvailablity,
     appointmentComplete,
+    markCashReceived,
     doctorDashboard,
     doctorProfile,
     updateDoctorProfile,

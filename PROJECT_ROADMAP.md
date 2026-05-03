@@ -1,8 +1,8 @@
-# Prescripto Project Roadmap and System Design
+# CareConnect Project Roadmap and System Design
 
 ## 1. Project Summary
 
-Prescripto is a full-stack doctor appointment booking platform with three major apps:
+CareConnect is a full-stack doctor appointment booking platform with three major apps:
 
 - `frontend`: patient-facing website
 - `admin`: admin panel plus doctor panel

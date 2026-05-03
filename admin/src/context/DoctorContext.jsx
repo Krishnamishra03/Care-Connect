@@ -92,6 +92,23 @@ const DoctorContextProvider = (props) => {
 
     }
 
+    const markCashReceived = async (appointmentId) => {
+        try {
+            const { data } = await axios.post(backendUrl + '/api/doctor/mark-cash-received', { appointmentId }, { headers: { dToken } })
+
+            if (data.success) {
+                toast.success(data.message)
+                getAppointments()
+                getDashData()
+            } else {
+                toast.error(data.message)
+            }
+        } catch (error) {
+            toast.error(error.message)
+            console.log(error)
+        }
+    }
+
     // Getting Doctor dashboard data using API
     const getDashData = async () => {
         try {
@@ -117,6 +134,7 @@ const DoctorContextProvider = (props) => {
         getAppointments,
         cancelAppointment,
         completeAppointment,
+        markCashReceived,
         dashData, getDashData,
         profileData, setProfileData,
         getProfileData,

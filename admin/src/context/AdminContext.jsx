@@ -92,6 +92,27 @@ const AdminContextProvider = (props) => {
 
     }
 
+    const markCashReceived = async (appointmentId) => {
+
+        try {
+
+            const { data } = await axios.post(backendUrl + '/api/admin/mark-cash-received', { appointmentId }, { headers: { aToken } })
+
+            if (data.success) {
+                toast.success(data.message)
+                getAllAppointments()
+                getDashData()
+            } else {
+                toast.error(data.message)
+            }
+
+        } catch (error) {
+            toast.error(error.message)
+            console.log(error)
+        }
+
+    }
+
     // Getting Admin Dashboard data from Database using API
     const getDashData = async () => {
         try {
@@ -120,6 +141,7 @@ const AdminContextProvider = (props) => {
         getAllAppointments,
         getDashData,
         cancelAppointment,
+        markCashReceived,
         dashData
     }
 

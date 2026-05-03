@@ -4,6 +4,7 @@
 backend/.env
 frontend/.env
 admin/.env
+backend/backend-dev.log
 node_modules/
 npm-debug.log*
 yarn-debug.log*

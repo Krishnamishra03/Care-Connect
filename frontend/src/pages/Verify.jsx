@@ -3,6 +3,7 @@ import React, { useContext, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppContext } from '../context/AppContext';
 import { toast } from 'react-toastify';
+import { openReceiptWindow } from '../utils/receipt';
 
 const Verify = () => {
 
@@ -30,6 +31,9 @@ const Verify = () => {
 
             if (data.success) {
                 toast.success(data.message)
+                if (data.receipt) {
+                    openReceiptWindow(data.receipt)
+                }
             } else {
                 toast.error(data.message)
             }

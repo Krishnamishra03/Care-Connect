@@ -61,6 +61,96 @@ const getFrontendBaseUrl = (req) => {
     return envFrontendUrl || fallbackFrontendUrl
 }
 
+const createReceiptNumber = (appointmentId, paidAt) => {
+    const date = new Date(paidAt || Date.now()).toISOString().slice(0, 10).replaceAll('-', '')
+    const appointmentSuffix = String(appointmentId || '').slice(-6).toUpperCase()
+    return `CC-${date}-${appointmentSuffix || 'PAYMENT'}`
+}
+
+const buildReceiptData = (appointmentData) => {
+    const paymentDetails = appointmentData.paymentDetails || {}
+    const isCashPending = paymentDetails.method === 'Cash' && !appointmentData.payment
+    const isCashPaid = paymentDetails.method === 'Cash' && appointmentData.payment
+    const isOnlinePaid = paymentDetails.method !== 'Cash' && appointmentData.payment
+    const paymentStatus = appointmentData.payment
+        ? 'Paid'
+        : isCashPending
+            ? 'Payment Pending'
+            : 'Pending'
+    const receiptType = isOnlinePaid
+        ? 'Online Payment Receipt'
+        : isCashPaid
+            ? 'Cash Payment Receipt'
+            : isCashPending
+                ? 'Cash Booking Receipt'
+                : 'Booking Receipt'
+    const paymentMethod = paymentDetails.method === 'Cash'
+        ? 'Cash on Visit'
+        : paymentDetails.method || 'Online Payment'
+
+    return {
+        receiptNumber: paymentDetails.receiptNumber,
+        appointmentId: appointmentData._id,
+        patientName: appointmentData.userData?.name || 'Patient',
+        patientEmail: appointmentData.userData?.email || 'N/A',
+        doctorName: appointmentData.docData?.name || 'Doctor',
+        speciality: appointmentData.docData?.speciality || 'Consultation',
+        amount: appointmentData.amount,
+        paymentMethod,
+        transactionId: paymentDetails.transactionId || 'N/A',
+        orderId: paymentDetails.orderId || 'N/A',
+        sessionId: paymentDetails.sessionId || 'N/A',
+        issuedAt: paymentDetails.paidAt || appointmentData.date,
+        appointmentDate: appointmentData.slotDate,
+        appointmentTime: appointmentData.slotTime,
+        clinicAddress: appointmentData.docData?.address || {},
+        paymentStatus,
+        receiptType,
+    }
+}
+
+const markAppointmentPaid = async (appointmentId, paymentDetailsInput) => {
+    const paidAt = paymentDetailsInput.paidAt || Date.now()
+    const paymentDetails = {
+        method: paymentDetailsInput.method || 'Online',
+        transactionId: paymentDetailsInput.transactionId || '',
+        orderId: paymentDetailsInput.orderId || '',
+        sessionId: paymentDetailsInput.sessionId || '',
+        paidAt,
+        receiptNumber: paymentDetailsInput.receiptNumber || createReceiptNumber(appointmentId, paidAt),
+    }
+
+    const appointmentData = await appointmentModel.findByIdAndUpdate(
+        appointmentId,
+        { payment: true, paymentDetails },
+        { new: true }
+    )
+
+    return {
+        appointmentData,
+        receipt: buildReceiptData(appointmentData)
+    }
+}
+
+const markAppointmentCash = async (appointmentId) => {
+    const selectedAt = Date.now()
+    const appointmentData = await appointmentModel.findByIdAndUpdate(
+        appointmentId,
+        {
+            payment: false,
+            paymentDetails: {
+                method: 'Cash',
+                selectedAt,
+                paidAt: selectedAt,
+                receiptNumber: createReceiptNumber(appointmentId, selectedAt),
+            }
+        },
+        { new: true }
+    )
+
+    return appointmentData
+}
+
 const getAppointmentForUser = async (appointmentId, userId) => {
     const appointmentData = await appointmentModel.findById(appointmentId)
 
@@ -389,8 +479,13 @@ const verifyRazorpay = async (req, res) => {
                 return res.json({ success: false, message: appointmentResult.message })
             }
 
-            await appointmentModel.findByIdAndUpdate(appointmentId, { payment: true })
-            return res.json({ success: true, message: 'Demo payment successful' })
+            const { receipt } = await markAppointmentPaid(appointmentId, {
+                method: 'Razorpay',
+                transactionId: `demo_payment_${appointmentId}`,
+                orderId: `demo_order_${appointmentId}`,
+            })
+
+            return res.json({ success: true, message: 'Demo payment successful', receipt })
         }
 
         if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
@@ -422,8 +517,14 @@ const verifyRazorpay = async (req, res) => {
             return res.json({ success: false, message: appointmentResult.message })
         }
 
-        await appointmentModel.findByIdAndUpdate(paidAppointmentId, { payment: true })
-        res.json({ success: true, message: "Payment Successful" })
+        const { receipt } = await markAppointmentPaid(paidAppointmentId, {
+            method: 'Razorpay',
+            transactionId: razorpay_payment_id,
+            orderId: razorpay_order_id,
+            paidAt: Date.now(),
+        })
+
+        res.json({ success: true, message: "Payment Successful", receipt })
     } catch (error) {
         console.log(error)
         res.json({ success: false, message: error.message })
@@ -495,6 +596,38 @@ const paymentStripe = async (req, res) => {
     }
 }
 
+const paymentCash = async (req, res) => {
+    try {
+        const { appointmentId, userId } = req.body
+        const appointmentResult = await getAppointmentForUser(appointmentId, userId)
+
+        if (!appointmentResult.ok) {
+            return res.json({ success: false, message: appointmentResult.message })
+        }
+
+        const { appointmentData } = appointmentResult
+
+        if (appointmentData.payment) {
+            return res.json({ success: false, message: 'Appointment is already paid online' })
+        }
+
+        if (appointmentData.paymentDetails?.method === 'Cash') {
+            return res.json({ success: true, message: 'Cash on visit is already selected' })
+        }
+
+        const updatedAppointment = await markAppointmentCash(appointmentId)
+        return res.json({
+            success: true,
+            message: 'Cash on visit selected successfully',
+            receipt: buildReceiptData(updatedAppointment)
+        })
+
+    } catch (error) {
+        console.log(error)
+        res.json({ success: false, message: error.message })
+    }
+}
+
 const verifyStripe = async (req, res) => {
     try {
 
@@ -515,8 +648,13 @@ const verifyStripe = async (req, res) => {
         }
 
         if (!isStripeConfigured() || demo === true || demo === 'true' || sessionId.startsWith('demo_session_')) {
-            await appointmentModel.findByIdAndUpdate(appointmentId, { payment: true })
-            return res.json({ success: true, message: 'Demo payment successful' })
+            const { receipt } = await markAppointmentPaid(appointmentId, {
+                method: 'Stripe',
+                transactionId: sessionId,
+                sessionId,
+            })
+
+            return res.json({ success: true, message: 'Demo payment successful', receipt })
         }
 
         const stripeInstance = getStripeInstance()
@@ -530,8 +668,14 @@ const verifyStripe = async (req, res) => {
             return res.json({ success: false, message: 'Stripe session does not match this appointment' })
         }
 
-        await appointmentModel.findByIdAndUpdate(appointmentId, { payment: true })
-        return res.json({ success: true, message: 'Payment Successful' })
+        const { receipt } = await markAppointmentPaid(appointmentId, {
+            method: 'Stripe',
+            transactionId: session.payment_intent || sessionId,
+            sessionId,
+            paidAt: session.created ? session.created * 1000 : Date.now(),
+        })
+
+        return res.json({ success: true, message: 'Payment Successful', receipt })
 
     } catch (error) {
         console.log(error)
@@ -560,7 +704,7 @@ const getVideoCallAccess = async (req, res) => {
             return res.json({ success: false, message: 'Cancelled appointment does not support video call' })
         }
 
-        const roomName = `prescripto-${appointmentData._id}`
+        const roomName = `careconnect-${appointmentData._id}`
 
         res.json({
             success: true,
@@ -591,6 +735,7 @@ export {
     paymentRazorpay,
     verifyRazorpay,
     paymentStripe,
+    paymentCash,
     verifyStripe,
     getVideoCallAccess
 }

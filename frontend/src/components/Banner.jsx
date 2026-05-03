@@ -7,20 +7,26 @@ const Banner = () => {
     const navigate = useNavigate()
 
     return (
-        <div className='flex bg-primary rounded-lg  px-6 sm:px-10 md:px-14 lg:px-12 my-20 md:mx-10'>
+        <div className='relative overflow-hidden flex flex-col md:flex-row rounded-[34px] border border-[#DCE7FF] bg-[linear-gradient(135deg,#4f63ff_0%,#3e56e8_52%,#2b46cf_100%)] px-6 sm:px-10 md:px-12 lg:px-12 my-20'>
+            <div className='absolute left-8 top-8 h-28 w-28 rounded-full bg-white/10 blur-3xl'></div>
+            <div className='absolute right-0 bottom-0 h-44 w-44 rounded-full bg-[#9CB5FF]/25 blur-3xl'></div>
 
             {/* ------- Left Side ------- */}
-            <div className='flex-1 py-8 sm:py-10 md:py-16 lg:py-24 lg:pl-5'>
-                <div className='text-xl sm:text-2xl md:text-3xl lg:text-5xl font-semibold text-white'>
-                    <p>Book Appointment</p>
-                    <p className='mt-4'>With 100+ Trusted Doctors</p>
+            <div className='relative flex-1 py-8 sm:py-10 md:py-14 lg:py-20 lg:pl-3'>
+                <p className='text-sm font-medium tracking-[0.28em] text-white/80'>READY TO BEGIN</p>
+                <div className='mt-4 text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold text-white leading-tight'>
+                    <p>Choose a doctor.</p>
+                    <p className='mt-3 text-[#E9EEFF]'>Confirm the appointment with confidence.</p>
                 </div>
-                <button onClick={() => { navigate('/login'); scrollTo(0, 0) }} className='bg-white text-sm sm:text-base text-[#595959] px-8 py-3 rounded-full mt-6 hover:scale-105 transition-all '>Create account</button>
+                <p className='mt-5 max-w-xl text-sm leading-7 text-white/80 sm:text-base'>
+                    CareConnect keeps the process clear from the first search to the final receipt, so patients and providers stay aligned throughout the booking.
+                </p>
+                <button onClick={() => { navigate('/login'); scrollTo(0, 0) }} className='bg-white text-sm sm:text-base font-medium text-[#3D4B97] px-8 py-3 rounded-full mt-7 hover:scale-105 transition-all '>Create account</button>
             </div>
 
             {/* ------- Right Side ------- */}
-            <div className='hidden md:block md:w-1/2 lg:w-[370px] relative'>
-                <img className='w-full absolute bottom-0 right-0 max-w-md' src={assets.appointment_img} alt="" />
+            <div className='hidden md:flex md:w-1/2 lg:w-[360px] items-end justify-end relative pt-6'>
+                <img className='w-full max-w-md drop-shadow-2xl' src={assets.appointment_img} alt="" />
             </div>
         </div>
     )
